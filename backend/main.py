@@ -28,7 +28,7 @@ from .models import (
     WatchItemUpdate,
 )
 from .monitor import CourseMonitorEngine
-from .notifier import NotificationDispatcher, send_email_notification
+from .notifier import NotificationDispatcher, activate_chrome_macos, send_email_notification
 from .storage import StateStore
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -303,6 +303,7 @@ async def report_auto_select(report: AutoSelectReport):
         f"[Chrome 选课助手] {report.course_code} {report.class_no}: {report.message}",
     )
     if report.submitted:
+        await activate_chrome_macos()
         await notifier.dispatch(
             cfg=settings.notifications,
             title=f"✅ 已自动勾选并提交：{report.course_code} {report.class_no}",

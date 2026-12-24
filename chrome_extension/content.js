@@ -123,6 +123,53 @@
     return null;
   }
 
+  function focusConfirmDialogInput() {
+    // Watch briefly after Submit for the confirmation dialog input so the user can type immediately
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+      const inputs = Array.from(
+        document.querySelectorAll(
+          '.modal input[type="text"], .layui-layer input[type="text"], .bootbox input[type="text"], [role="dialog"] input[type="text"], input[type="text"]'
+        )
+      ).filter((el) => {
+        if (el.offsetParent === null || el.disabled || el.readOnly) return false;
+        // Prefer inputs inside a visible modal/dialog overlay
+        const rect = el.getBoundingClientRect();
+        return rect.width > 40 && rect.height > 16;
+      });
+
+      const targetInput = inputs[inputs.length - 1];
+      if (targetInput) {
+        targetInput.focus();
+        targetInput.select();
+        if (!targetInput.dataset.bjtuEnterBound) {
+          targetInput.dataset.bjtuEnterBound = "1";
+          targetInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && targetInput.value.trim()) {
+              const confirmBtn = Array.from(
+                document.querySelectorAll(
+                  'button, a.btn, input[type="button"], input[type="submit"]'
+                )
+              ).find((b) => {
+                if (b.offsetParent === null) return false;
+                const txt = (b.innerText || b.value || "").replace(/\s+/g, "");
+                return txt === "确定" || txt === "确认";
+              });
+              if (confirmBtn) {
+                e.preventDefault();
+                confirmBtn.click();
+              }
+            }
+          });
+        }
+        clearInterval(timer);
+      } else if (attempts >= 25) {
+        clearInterval(timer);
+      }
+    }, 200);
+  }
+
   async function executeAutoSelect(targets, sourceLabel = "自动触发") {
     const matched = [];
     for (const t of targets) {
@@ -161,7 +208,8 @@
       const submitBtn = findSubmitButton();
       if (submitBtn) {
         submitBtn.click();
-        const msg = `已自动勾选 [${summary}] 并点击顶部「提交」，请立即完成人工授权确认！`;
+        focusConfirmDialogInput();
+        const msg = `已自动勾选 [${summary}] 并点击顶部「提交」，请直接输入确认并按回车！`;
         showFloatingBanner(`✅ ${msg}`, true);
         await reportToBackend(primary.course_code, primary.class_no || "", true, msg);
       } else {

@@ -75,6 +75,20 @@ async def _open_browser_url(url: str) -> bool:
     return proc.returncode == 0
 
 
+async def activate_chrome_macos() -> bool:
+    if platform.system() != "Darwin":
+        return False
+    proc = await asyncio.create_subprocess_exec(
+        "osascript",
+        "-e",
+        'tell application "Google Chrome" to activate',
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await proc.wait()
+    return proc.returncode == 0
+
+
 async def _send_bark(
     bark_url: str, title: str, body: str, click_url: str, call: bool
 ) -> bool:
