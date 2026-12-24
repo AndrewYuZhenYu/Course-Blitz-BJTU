@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>选课战役 · BJTU 本科生课余量自选监控台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">⚡</div>
+      <div>
+        <div class="brand-title">选课战役 <span class="brand-sub">BJTU 本科生课余量自选监控台</span></div>
+        <div class="brand-meta">
+          <span id="statusPill" class="pill pill-idle">● 已暂停</span>
+          <span id="authPill" class="pill pill-warn clickable" title="点击配置 Cookie">未配置 Cookie</span>
+          <span id="cycleInfo" class="meta-text">等待启动</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="capacity-box" title="自选监控池最大容量 20 门课程">
+        <div class="capacity-label">自选池 <strong id="capacityText">0 / 20</strong></div>
+        <div class="capacity-bar"><div id="capacityFill" class="capacity-fill" style="width: 0%"></div></div>
+      </div>
+
+      <button id="btnToggleMonitor" class="btn btn-primary">▶ 开始监控</button>
+      <button id="btnPollNow" class="btn btn-ghost" title="立即执行一次巡检">⟳ 立即巡检</button>
+      <button id="btnTestNotify" class="btn btn-ghost" title="测试桌面弹窗、铃声与手机推送">🔔 测通知</button>
+      <button id="btnOpenSettings" class="btn btn-outline">⚙ 设置 / Cookie</button>
+    </div>
+  </header>
+
+  <!-- Demo Mode Strip -->
+  <div id="demoBar" class="demo-bar hidden">
+    <div class="demo-bar-left">
+      <span class="badge badge-amber">模拟演示模式</span>
+      <span>当前使用本地模拟课表，可直接体验搜索、加入 20 个自选池与放课实时报警。</span>
+    </div>
+    <div class="demo-bar-actions">
+      <button id="btnSimulateRelease" class="btn btn-success btn-sm">🎬 模拟「C211004B 01」放课 (+3 余量)</button>
+      <button id="btnDisableDemo" class="btn btn-ghost btn-sm">切换回真实教务系统</button>
+    </div>
+  </div>
+
+  <!-- Active Release Alert Banner -->
+  <div id="alertBanner" class="alert-banner hidden">
+    <div class="alert-banner-header">
+      <div class="alert-banner-title">🚨 检测到本科生放课余量！请立即前往选课</div>
+      <a class="btn btn-success btn-sm" href="https://aa.bjtu.edu.cn/course_selection/courseselecttask/selects/" target="_blank" rel="noopener">直达网上选课 ↗</a>
+    </div>
+    <div id="alertBannerList" class="alert-banner-list"></div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left: Watchlist Table (Stock-Watchlist Style) -->
+    <section class="panel watchlist-panel">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <h2>自选监控池</h2>
+          <div class="filter-tabs" id="watchlistFilters">
+            <button class="filter-tab active" data-filter="all">全部</button>
+            <button class="filter-tab" data-filter="available">有余量</button>
+            <button class="filter-tab" data-filter="watching">监控中</button>
+            <button class="filter-tab" data-filter="paused">已暂停</button>
+          </div>
+        </div>
+        <input id="watchlistFilterInput" name="watchlist_filter_box" class="input input-sm" type="search" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" placeholder="筛选自选课号 / 名称 / 教师..." />
+      </div>
+
+      <div class="table-wrap">
+        <table class="stock-table">
+          <thead>
+            <tr>
+              <th style="width: 145px;">课程代码 / 课序号</th>
+              <th>课堂信息</th>
+              <th style="width: 135px; text-align: right;">本科生课余量</th>
+              <th style="width: 96px; text-align: center;">余量走势</th>
+              <th style="width: 115px;">状态 / 巡检</th>
+              <th style="width: 120px; text-align: right;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="watchlistBody"></tbody>
+        </table>
+      </div>
+
+      <div id="emptyWatchlist" class="empty-state hidden">
+        <div class="empty-icon">📈</div>
+        <h3>自选课池还是空的（0 / 20）</h3>
+        <p>像添加自选股一样，在右侧搜索教务系统课程或手动输入课程号/课序号加入监控池，随机放课第一时间弹窗+响铃+手机推送通知你。</p>
+        <div class="empty-actions">
+          <button id="btnQuickEnableDemo" class="btn btn-outline">🎬 开启模拟演示体验一下</button>
+          <button id="btnEmptyOpenSettings" class="btn btn-primary">🔑 配置教务系统 Cookie</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Search/Add + Live Feed -->
+    <aside class="sidebar">
+      <!-- Add Course Panel -->
+      <section class="panel add-panel">
+        <div class="panel-header">
+          <div class="tab-bar">
+            <button class="tab-btn active" data-add-tab="search">搜索教务系统</button>
+            <button class="tab-btn" data-add-tab="manual">手动录入</button>
+          </div>
+        </div>
+
+        <!-- Search Tab -->
+        <div id="addTabSearch" class="panel-body">
+          <form id="searchForm" class="search-form">
+            <div class="form-row">
+              <input id="searchKch" class="input" type="text" placeholder="课程号或课程名，如 C211004B / 视频媒体" />
+            </div>
+            <div class="form-row form-row-inline">
+              <input id="searchJsh" class="input" type="text" placeholder="教师名（选填）" />
+              <button type="submit" id="btnSearch" class="btn btn-primary">🔍 查询</button>
+            </div>
+          </form>
+          <div id="searchStatus" class="helper-text">输入课程号或名称，实时查询本科生课余量并一键加入自选池。</div>
+          <div id="searchResults" class="search-results"></div>
+        </div>
+
+        <!-- Manual Tab -->
+        <div id="addTabManual" class="panel-body hidden">
+          <form id="manualForm" class="manual-form">
+            <label class="field">
+              <span>课程号或课程名称 <em>*</em></span>
+              <input id="manualKch" class="input" type="text" required placeholder="例如：C211004B 或 视频媒体创意设计" />
+            </label>
+            <div class="form-grid-2">
+              <label class="field">
+                <span>课序号（选填，留空监控全部）</span>
+                <input id="manualClassNo" class="input" type="text" placeholder="例如：01" />
+              </label>
+              <label class="field">
+                <span>教师名（选填）</span>
+                <input id="manualTeacher" class="input" type="text" placeholder="例如：易雨潇" />
+              </label>
+            </div>
+            <label class="field">
+              <span>备注标签（选填）</span>
+              <input id="manualNote" class="input" type="text" placeholder="例如：必抢 / 周四晚" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-block">+ 加入自选监控池</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Live Logs & Alert History -->
+      <section class="panel feed-panel">
+        <div class="panel-header">
+          <div class="tab-bar">
+            <button class="tab-btn active" data-feed-tab="alerts">放课记录 <span id="alertCountBadge" class="mini-badge">0</span></button>
+            <button class="tab-btn" data-feed-tab="logs">巡检日志</button>
+          </div>
+          <button id="btnClearAlerts" class="btn-link">清空记录</button>
+        </div>
+        <div id="feedAlerts" class="feed-body"></div>
+        <div id="feedLogs" class="feed-body hidden"></div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>⚙ 监控设置与教务系统 Cookie</h3>
+        <button id="btnCloseSettings" class="icon-btn">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Section 1: Cookie -->
+        <div class="settings-section">
+          <div class="section-title-row">
+            <h4>1. 教务系统登录态 (aa.bjtu.edu.cn)</h4>
+            <label class="switch-inline">
+              <input type="checkbox" id="cfgDemoMode" />
+              <span>模拟演示模式</span>
+            </label>
+          </div>
+          <div class="cookie-guide">
+            <strong>3 步获取 Cookie（支持直接粘贴 Copy as cURL）：</strong>
+            <ol>
+              <li>在 Chrome 登录 <code>aa.bjtu.edu.cn</code> 并打开「课堂课余量查询」页面</li>
+              <li>按 <code>Option + Command + I</code> 打开开发者工具 → <code>Network</code> → 刷新页面 → 右键 <code>remains</code> 请求 → <code>Copy</code> → <code>Copy as cURL</code></li>
+              <li>直接粘贴到下方输入框，点击「验证并保存 Cookie」（程序会自动提取 Cookie）</li>
+            </ol>
+          </div>
+          <textarea id="cfgCookie" class="textarea" rows="3" placeholder="粘贴完整的 Copy as cURL 命令，或直接粘贴 Cookie 字符串（sessionid=...; csrftoken=...）"></textarea>
+          <div class="inline-actions">
+            <button type="button" id="btnVerifyCookie" class="btn btn-primary btn-sm">✓ 验证并保存 Cookie</button>
+            <span id="cookieVerifyResult" class="helper-text"></span>
+          </div>
+        </div>
+
+        <!-- Section 2: Polling -->
+        <div class="settings-section">
+          <h4>2. 轮询频率与防风控</h4>
+          <div class="form-grid-3">
+            <label class="field">
+              <span>轮询间隔（秒，建议 6-10）</span>
+              <input id="cfgPollInterval" class="input" type="number" min="3" max="300" value="8" />
+            </label>
+            <label class="field">
+              <span>随机抖动 ±（秒）</span>
+              <input id="cfgPollJitter" class="input" type="number" min="0" max="30" value="2" />
+            </label>
+            <label class="field">
+              <span>同余量复报冷却（秒）</span>
+              <input id="cfgAlertCooldown" class="input" type="number" min="5" max="3600" value="60" />
+            </label>
+          </div>
+          <div class="helper-text">提示：同一课程号的多个课序号会自动合并请求；若余量从 0 变正或再次增加，会无视冷却立即报警。</div>
+          <label class="switch-row" style="margin-top: 10px;">
+            <input type="checkbox" id="cfgCheckSelectsPage" checked />
+            <span><strong>优先扫描「网上选课页 (selects/)」空框可选状态</strong>（1 次请求即可同时检测全池课程，未命中的自动回退余量查询页）</span>
+          </label>
+        </div>
+
+        <!-- Section 3: Notifications -->
+        <div class="settings-section">
+          <h4>3. 放课通知渠道</h4>
+          <div class="toggle-grid">
+            <label class="switch-row">
+              <input type="checkbox" id="cfgMacosPopup" checked />
+              <span>macOS 系统桌面弹窗通知</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfgMacosSound" checked />
+              <span>macOS 系统警报提示音</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfgBrowserSound" checked />
+              <span>浏览器网页强警报音</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfgAutoOpen" checked />
+              <span>放课自动在浏览器打开页面</span>
+            </label>
+          </div>
+
+          <div class="form-grid-2" style="margin-top: 10px;">
+            <label class="field">
+              <span>macOS 提示音效</span>
+              <select id="cfgMacosSoundName" class="input">
+                <option value="Glass">Glass（清脆）</option>
+                <option value="Sosumi">Sosumi（经典急促）</option>
+                <option value="Ping">Ping（高音）</option>
+                <option value="Hero">Hero（响亮）</option>
+                <option value="Submarine">Submarine（低沉）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>自动打开的目标页面</span>
+              <select id="cfgAutoOpenTarget" class="input">
+                <option value="remains">该课程余量查询页</option>
+                <option value="select">教务系统「网上选课」页</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="sub-divider">⚡ 半自动选课（检测到可选空框 → 自动勾选 + 滑到顶部点提交 → 通知人工确认）</div>
+          <label class="switch-row" style="margin-bottom: 6px;">
+            <input type="checkbox" id="cfgAutoSelectSubmit" />
+            <span><strong>放课自动勾选并点击提交（停留等人工确认）</strong></span>
+          </label>
+          <div class="cookie-guide" style="margin-bottom: 10px;">
+            <strong>需加载配套 Chrome 助手（一次性，10 秒搞定）：</strong>
+            <ol>
+              <li>在 Chrome 地址栏打开 <code>chrome://extensions</code>，打开右上角「开发者模式」</li>
+              <li>点击左上角「加载已解压的扩展程序」，选择目录：<code>/Users/andrewyu/Documents/选课战役/chrome_extension</code></li>
+              <li>刷新一次 <code>selects/</code> 页面，右下角出现「⚡ 选课战役助手已就绪」即生效！</li>
+            </ol>
+          </div>
+
+          <div class="sub-divider">📧 邮件强提醒（高优先级 HTML 邮件，手机邮箱秒推）</div>
+          <label class="switch-row" style="margin-bottom: 8px;">
+            <input type="checkbox" id="cfgEmailEnabled" />
+            <span><strong>启用放课邮件通知</strong>（支持 QQ / 163 / 126 / Gmail / Outlook / 自定义 SMTP）</span>
+          </label>
+          <div class="form-grid-3">
+            <label class="field">
+              <span>邮箱服务商预设</span>
+              <select id="cfgEmailPreset" class="input">
+                <option value="qq">QQ 邮箱 (推荐)</option>
+                <option value="163">网易 163 邮箱</option>
+                <option value="126">网易 126 邮箱</option>
+                <option value="gmail">Gmail</option>
+                <option value="outlook">Outlook / Hotmail</option>
+                <option value="custom">自定义 SMTP</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>SMTP 服务器</span>
+              <input id="cfgSmtpHost" class="input" type="text" placeholder="smtp.qq.com" />
+            </label>
+            <label class="field">
+              <span>端口（SSL 465 / TLS 587）</span>
+              <input id="cfgSmtpPort" class="input" type="number" min="1" max="65535" value="465" />
+            </label>
+          </div>
+          <div class="form-grid-3" style="margin-top: 8px;">
+            <label class="field">
+              <span>发件邮箱账号</span>
+              <input id="cfgSmtpUser" name="smtp_sender_addr" class="input" type="text" autocomplete="off" placeholder="123456@qq.com" />
+            </label>
+            <label class="field">
+              <span>SMTP 授权码（非登录密码）</span>
+              <input id="cfgSmtpPassword" name="smtp_auth_token" class="input secret-input" type="text" autocomplete="off" spellcheck="false" placeholder="16位邮箱授权码" />
+            </label>
+            <label class="field">
+              <span>收件邮箱（留空发给自己，支持逗号填多个）</span>
+              <input id="cfgEmailTo" class="input" type="text" placeholder="留空即发给发件邮箱" />
+            </label>
+          </div>
+          <div class="inline-actions">
+            <label class="switch-inline">
+              <input type="checkbox" id="cfgSmtpUseSsl" checked />
+              <span>启用 SSL 加密</span>
+            </label>
+            <button type="button" id="btnTestEmail" class="btn btn-outline btn-sm">📧 单独测试发邮件</button>
+            <span id="emailTestResult" class="helper-text" style="margin-top:0;"></span>
+          </div>
+          <div class="helper-text">QQ 邮箱获取授权码：登录网页版 QQ 邮箱 → 设置 → 账号 → 开启「POP3/SMTP 服务」→ 生成 16 位授权码填入上方。</div>
+
+          <div class="sub-divider">手机推送（选填，离开电脑也能第一时间收到）</div>
+          <div class="form-grid-2">
+            <label class="field">
+              <span>iOS Bark 推送地址或 Key</span>
+              <input id="cfgBarkUrl" class="input" type="text" placeholder="https://api.day.app/你的Key" />
+            </label>
+            <label class="field">
+              <span>微信 Server酱 SendKey</span>
+              <input id="cfgServerchanKey" class="input" type="text" placeholder="SCTxxxxxxxx" />
+            </label>
+          </div>
+          <div class="form-grid-2" style="margin-top: 8px;">
+            <label class="field">
+              <span>飞书 / 钉钉 / 企业微信 / 自定义 Webhook</span>
+              <input id="cfgWebhookUrl" class="input" type="text" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
+            </label>
+            <label class="field">
+              <span>Webhook 类型</span>
+              <select id="cfgWebhookType" class="input">
+                <option value="auto">自动识别</option>
+                <option value="feishu">飞书机器人</option>
+                <option value="dingtalk">钉钉机器人</option>
+                <option value="wecom">企业微信机器人</option>
+                <option value="custom">自定义 JSON</option>
+              </select>
+            </label>
+          </div>
+          <label class="switch-row" style="margin-top: 8px;">
+            <input type="checkbox" id="cfgBarkCall" checked />
+            <span>Bark 启用持续响铃 + 重要提醒（timeSensitive &amp; call=1）</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="btnModalTestNotify" class="btn btn-ghost">🔔 发送测试通知</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="btnCancelSettings" class="btn btn-ghost">取消</button>
+          <button type="button" id="btnSaveSettings" class="btn btn-primary">💾 保存设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

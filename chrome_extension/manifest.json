@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "BJTU 选课战役 · 自动勾选提交助手",
+  "version": "1.0.0",
+  "description": "配合本地选课监控台，检测到自选课程在网上选课页出现可选空框时自动勾选、滑到顶部点击提交，并停留在人工确认环节通知你完成确认。",
+  "host_permissions": [
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://aa.bjtu.edu.cn/course_selection/courseselecttask/selects/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
